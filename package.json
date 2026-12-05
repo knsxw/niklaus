@@ -1,0 +1,13 @@
+{
+  "name": "laptop-portfolio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Haldoren laptop-dive portfolio",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "check": "node --check scripts/config.js && node --check scripts/app.js && node --check scripts/serve.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
