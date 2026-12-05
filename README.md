@@ -1,6 +1,6 @@
 # Laptop Portfolio
 
-Haldoren's single-screen motion portfolio, organized for ongoing development. Images and videos retain the original remote URLs; the three Latin WOFF2 fonts are local. No build step or dependencies are required.
+Niklaus's single-screen web developer portfolio, organized for ongoing development. Images and videos retain the original remote URLs; the three Latin WOFF2 fonts are local. No build step or dependencies are required.
 
 ## Run
 
@@ -39,3 +39,7 @@ git commit -m "Customize portfolio branding"
 ```
 
 The original single-file deliverable remains unchanged. This project intentionally uses separate files. Keep `config.js` before `app.js` because they share configuration bindings.
+
+## Personalized portrait
+
+The hero and transparent person layer in `assets/images/` were AI-generated from the supplied portrait reference. The original character video is disabled (`assets.trans = null`); `portraitDive()` uses a 1.6-second zoom and crossfade to the existing laptop case image. A new matched video can be enabled by setting `assets.trans` to its URL. Original case previews remain demo content. Generation prompts are recorded in `assets/images/PROMPTS.md`.
