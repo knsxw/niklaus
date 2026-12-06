@@ -1262,32 +1262,57 @@
         });
       }
 
-      function resetTransVideo() {
+      async function resetTransVideo() {
+        trans.pause();
+        trans.playbackRate = 1.8;
+        if (!await waitVideoReady(trans, 2, 5000)) return false;
+        if (trans.currentTime <= 0.03 && !trans.seeking && !trans.ended) return true;
         return new Promise((resolve) => {
-          if (!trans.src && transBlobUrl) {
-            trans.src = transBlobUrl;
-            trans.load();
-          }
-          trans.pause();
-          trans.playbackRate = 1.8;
-          if (Math.abs(trans.currentTime) <= 0.03 && !trans.ended) {
-            resolve();
-            return;
-          }
-          let settled = false;
+          let timer;
           const finish = () => {
-            if (settled) return;
-            settled = true;
-            trans.removeEventListener('seeked', finish);
-            resolve();
+            clearTimeout(timer);
+            trans.removeEventListener('seeked', onSeeked);
+            trans.removeEventListener('error', onError);
+            resolve(!trans.error && !trans.seeking && trans.currentTime <= 0.03 && trans.readyState >= 2);
           };
-          trans.addEventListener('seeked', finish, { once: true });
-          try {
-            trans.currentTime = 0;
-          } catch (_) {
-            finish();
+          const onSeeked = () => finish();
+          const onError = () => finish();
+          trans.addEventListener('seeked', onSeeked);
+          trans.addEventListener('error', onError);
+          timer = setTimeout(finish, 5000);
+          try { trans.currentTime = 0; } catch (_) { finish(); }
+        });
+      }
+
+      // Do not hand the scene to the video until a fresh frame has been decoded.
+      function playTransitionFrame() {
+        return new Promise((resolve) => {
+          let done = false;
+          let frameId;
+          let pollId;
+          const finish = (ok) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            cancelAnimationFrame(pollId);
+            if (frameId !== undefined) trans.cancelVideoFrameCallback(frameId);
+            trans.removeEventListener('error', onError);
+            if (!ok) trans.pause();
+            resolve(ok);
+          };
+          const onError = () => finish(false);
+          const timer = setTimeout(() => finish(false), 5000);
+          trans.addEventListener('error', onError);
+          if (typeof trans.requestVideoFrameCallback === 'function') {
+            frameId = trans.requestVideoFrameCallback(() => finish(true));
+          } else {
+            const poll = () => {
+              if (!trans.paused && !trans.seeking && trans.readyState >= 2 && trans.currentTime > 0) finish(true);
+              else pollId = requestAnimationFrame(poll);
+            };
+            pollId = requestAnimationFrame(poll);
           }
-          setTimeout(finish, 200);
+          trans.play().catch(() => finish(false));
         });
       }
 
@@ -1296,7 +1321,7 @@
         if (transPromise) return transPromise;
         transPromise = (async () => {
           try {
-            const res = await fetch(URLS.trans);
+            const res = await fetch(URLS.trans, { signal: AbortSignal.timeout(15000) });
             if (!res.ok) throw new Error('trans fetch failed');
             let blob;
             const total = Number(res.headers.get('content-length')) || 0;
@@ -1327,8 +1352,7 @@
 
           const ok = await waitVideoReady(trans, 4, 5000);
           if (ok || trans.readyState >= 2) {
-            await resetTransVideo();
-            transReady = true;
+            transReady = await resetTransVideo();
           }
           return transReady;
         })();
@@ -1336,18 +1360,16 @@
       }
 
       async function ensureTransReady() {
-        if (trans.readyState >= 2 && transReady) return true;
-        if (transBlobUrl && (!trans.src || trans.readyState < 2)) {
-          trans.src = transBlobUrl;
-          trans.load();
-          const ok = await waitVideoReady(trans, 2, 1200);
-          transReady = ok || trans.readyState >= 2;
-          return transReady;
+        // Let the initial source assignment finish before seeking or playing it.
+        await loadTransitionVideo();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (attempt > 0 || trans.error || trans.readyState === 0) {
+            trans.src = transBlobUrl || URLS.trans;
+            trans.load();
+          }
+          if (await resetTransVideo() && await playTransitionFrame()) return true;
         }
-        if (transPromise) {
-          await Promise.race([transPromise, new Promise((r) => setTimeout(r, 1500))]);
-        }
-        return trans.readyState >= 2;
+        return false;
       }
 
       function fitTicketTitle() {
@@ -1773,7 +1795,10 @@
             return;
           }
 
-          await resetTransVideo();
+          clearAnims(caseplate);
+          caseplate.style.opacity = '0';
+          clearAnims(screen);
+          screen.style.opacity = '0';
           trans.style.opacity = '1';
 
           requestAnimationFrame(() => {
@@ -1787,13 +1812,12 @@
 
               trans.playbackRate = 1.8;
               let done = false;
-              let hasStarted = false;
-              let safetyTimer = null;
+              let lastTime = trans.currentTime;
+              let lastProgress = performance.now();
 
               const finishTrans = () => {
                 if (done) return;
                 done = true;
-                if (safetyTimer) clearTimeout(safetyTimer);
                 trans.pause();
                 clearAnims(caseplate);
                 caseplate.style.opacity = '1';
@@ -1801,26 +1825,22 @@
                 arriveCase();
               };
 
-              const playProm = trans.play();
-              if (playProm && typeof playProm.catch === 'function') {
-                playProm.catch(() => {
-                  if (done) return;
-                  done = true;
-                  if (safetyTimer) clearTimeout(safetyTimer);
-                  trans.style.opacity = '0';
-                  fallbackToGlide();
-                });
-              }
-
-              safetyTimer = setTimeout(finishTrans, 4200);
-
               const step = () => {
                 if (done) return;
                 const dur = trans.duration || 4.96;
                 const ct = trans.currentTime;
-                if (ct > 0.08) hasStarted = true;
+                if (ct > lastTime) {
+                  lastTime = ct;
+                  lastProgress = performance.now();
+                }
+                // A stalled decoder may fall back, but normal playback has no wall-clock cutoff.
+                if (trans.error || performance.now() - lastProgress > 8000) {
+                  console.warn('Laptop transition stalled; showing the case scene.');
+                  finishTrans();
+                  return;
+                }
                 const p = ct / dur;
-                if ((trans.ended && hasStarted) || (hasStarted && p >= 0.992)) {
+                if (trans.ended || p >= 0.992) {
                   finishTrans();
                   return;
                 }
@@ -1937,7 +1957,7 @@
             clearAnims(v);
             v.style.opacity = '0';
           });
-          resetTransVideo();
+          // Rewind on the next dive, under its busy lock, to avoid competing seeks.
         }, 1000 * K);
       }
 
