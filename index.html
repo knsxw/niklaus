@@ -1350,9 +1350,22 @@
         return trans.readyState >= 2;
       }
 
+      function fitTicketTitle() {
+        tTitle.style.fontSize = '';
+        const range = document.createRange();
+        range.selectNodeContents(tTitle);
+        const textWidth = range.getBoundingClientRect().width;
+        const available = tTitle.clientWidth;
+        if (textWidth > available && available > 0) {
+          const size = parseFloat(getComputedStyle(tTitle).fontSize);
+          tTitle.style.fontSize = (size * available / textWidth * 0.98) + 'px';
+        }
+      }
+
       function fillCase(i) {
         const c = CASES[i];
         tTitle.textContent = c.title;
+        fitTicketTitle();
         tRows.innerHTML = c.rows.map((r) => `<div>${r}</div>`).join('');
         dKey.textContent = c.key;
         dText.textContent = c.text;
@@ -1426,6 +1439,7 @@
 
       function place(m) {
         const p = pose(m);
+        fitTicketTitle();
         frame.style.transform = `translate(${p.x}px, ${p.y}px) scale(${p.s})`;
         const isCase = m === 'case';
         frame.classList.toggle('m-case', isCase);
@@ -2018,6 +2032,7 @@
       // Initialize layout and preload transition video + core assets before revealing site
       fillCase(0);
       place('hero');
+      document.fonts.ready.then(fitTicketTitle);
 
       let imgProgress = 0;
       let transProgress = 0;
